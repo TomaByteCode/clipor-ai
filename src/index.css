@@ -431,3 +431,13 @@ h2 { margin: 0 0 1rem; font-size: 1.05rem; display: flex; align-items: center; g
 .scene__field { display: grid; gap: .25rem; min-width: 0; }
 .scene__row { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
 @media (max-width: 600px) { .scene__row { grid-template-columns: 1fr; } }
+
+/* Clipor AI generator refinements */
+.generator-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.generator-grid .field .ratio { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .25rem .65rem; padding: .8rem; margin-bottom: 0; }
+.generator-grid .ratio > .muted { grid-column: 2; font-size: .8rem; line-height: 1.35; }
+.generator-grid h2 .pill, .generator-grid h2 .muted { margin-left: .5rem; }
+.generator-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.generator-grid .warn { line-height: 1.5; margin: .5rem 0 .75rem; }
+.generator-grid .seg__btn { min-width: 0; }
+@media (max-width: 900px) { .generator-grid { grid-template-columns: minmax(0, 1fr); } }

@@ -329,7 +329,7 @@ export function App() {
       <header className="topbar">
         <div className="brand">
           <span className="brand__logo" aria-hidden="true">✂</span>
-          <span>AI Video Studio</span>
+          <span>Clipor AI</span>
         </div>
 
         <nav className="tabs" role="tablist" aria-label="Workspace mode">

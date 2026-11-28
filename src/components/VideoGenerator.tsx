@@ -4,6 +4,7 @@ import type {
   StoryboardWorkerResponse,
 } from '../workers/storyboard.worker';
 import type { StoryboardScene, VideoStyle } from '../lib/storyboard';
+import { buildFallbackStoryboard, scriptLengthWarning, targetWordCount, countWords } from '../lib/storyboard';
 
 const STYLES: { value: VideoStyle; label: string; hint: string }[] = [
   { value: '2D', label: '2D', hint: 'Flat illustration & motion graphics' },
@@ -48,7 +49,7 @@ function emptyScene(seconds: number): StoryboardScene {
 export function VideoGenerator() {
   const [prompt, setPrompt] = useState('');
   const [style, setStyle] = useState<VideoStyle>('2D');
-  const [duration, setDuration] = useState<number>(30);
+  const [duration, setDuration] = useState<number>(15);
   const [voice, setVoice] = useState<string>(VOICES[0]);
   const [captions, setCaptions] = useState(true);
 
@@ -56,9 +57,11 @@ export function VideoGenerator() {
   const [script, setScript] = useState('');
   const [scenes, setScenes] = useState<StoryboardScene[]>([]);
   const [adjusted, setAdjusted] = useState(false);
+  const [storySource, setStorySource] = useState<'ai' | 'fallback' | 'manual' | null>(null);
   const workerRef = useRef<Worker | null>(null);
 
   const busy = gen.stage === 'loading' || gen.stage === 'script' || gen.stage === 'storyboard';
+  const lengthWarning = scriptLengthWarning(script, duration);
   const total = scenes.reduce((s, c) => s + (Number.isFinite(c.duration) ? c.duration : 0), 0);
 
   useEffect(() => {
@@ -106,6 +109,7 @@ export function VideoGenerator() {
           setScript(msg.script);
           setScenes(msg.scenes);
           setAdjusted(msg.adjusted);
+          setStorySource(msg.source);
           setGen({ ...IDLE, stage: 'done', device: msg.device });
           break;
         case 'error':
@@ -134,6 +138,7 @@ export function VideoGenerator() {
     if (!fromScript) setScript('');
     setScenes([]);
     setAdjusted(false);
+    setStorySource(null);
     setGen({ ...IDLE, stage: 'loading', message: 'Starting language model worker…' });
     const msg: StoryboardWorkerRequest = {
       type: 'generate',
@@ -153,15 +158,25 @@ export function VideoGenerator() {
     setScenes((prev) => prev.map((s, idx) => (idx === i ? { ...s, ...patch } : s)));
   };
   const removeScene = (i: number) => setScenes((prev) => prev.filter((_, idx) => idx !== i));
-  const addScene = () =>
+  const addScene = () => {
+    if (!scenes.length) setStorySource('manual');
     setScenes((prev) => [...prev, emptyScene(Math.max(1, Math.round(duration - total)) || 5)]);
+  };
+
+  const makeFallback = () => {
+    if (!script.trim()) return;
+    setScenes(buildFallbackStoryboard(script, { prompt, style, duration, captions }));
+    setStorySource('fallback');
+    setAdjusted(false);
+    setGen((p) => ({ ...IDLE, stage: 'done', device: p.device }));
+  };
 
   return (
-    <main className="grid" aria-label="AI Video Generator">
+    <main className="grid generator-grid" aria-label="AI Video Generator">
       <div className="banner card--wide" role="note">
         <strong>Script &amp; storyboard run locally</strong> with Qwen2.5-0.5B-Instruct
         (~0.5 GB, downloaded once and cached). Voice, animation rendering and video export
-        are not implemented yet.
+        are not implemented yet. AI narration can contain errors; review it before publishing.
       </div>
 
       <section className="card">
@@ -316,7 +331,7 @@ export function VideoGenerator() {
             Narration script{' '}
             {script && (
               <span className="muted">
-                · {script.trim().split(/\s+/).filter(Boolean).length} words
+                · {countWords(script)} / ~{targetWordCount(duration)} words
               </span>
             )}
           </label>
@@ -330,14 +345,15 @@ export function VideoGenerator() {
             onChange={(e) => setScript(e.target.value)}
           />
         </div>
-        <button
-          type="button"
-          className="btn btn--small"
-          disabled={busy || !script.trim()}
-          onClick={() => start(true)}
-        >
-          Regenerate storyboard from script
-        </button>
+        {lengthWarning && <p className="warn small" role="status">{lengthWarning}</p>}
+        <div className="generator-actions">
+          <button type="button" className="btn btn--small" disabled={busy || !script.trim()} onClick={() => start(true)}>
+            Regenerate AI storyboard
+          </button>
+          <button type="button" className="btn btn--small" disabled={busy || !script.trim()} onClick={makeFallback}>
+            Create basic storyboard (no AI)
+          </button>
+        </div>
       </aside>
 
       <section className="card card--wide">
@@ -354,9 +370,15 @@ export function VideoGenerator() {
             + Add scene
           </button>
         </div>
-        {adjusted && (
+        {storySource === 'fallback' && scenes.length > 0 && (
+          <p className="warn small" role="status" data-testid="sb-fallback">
+            Basic storyboard (no AI): narration split into editable timed scenes. Add visual objects and animation yourself. This is not a generated video.
+          </p>
+        )}
+        {storySource === 'ai' && scenes.length > 0 && <p className="muted small">AI storyboard draft — review and edit before rendering.</p>}
+        {adjusted && storySource === 'ai' && (
           <p className="muted small" data-testid="sb-adjusted">
-            Scene durations from the model were scaled to fit {duration}s.
+            Scene durations were allocated to fit {duration}s.
           </p>
         )}
 

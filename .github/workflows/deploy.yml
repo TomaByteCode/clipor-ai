@@ -30,6 +30,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Storyboard unit tests
+        run: node --experimental-strip-types --test tests/storyboard.test.ts
+
       - name: Build
         run: npm run build
 

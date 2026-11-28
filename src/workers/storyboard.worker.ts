@@ -1,6 +1,11 @@
 import { pipeline, env, TextStreamer } from '@huggingface/transformers';
 import {
   buildScriptMessages,
+  buildRevisionMessages,
+  buildFallbackStoryboard,
+  scriptLengthWarning,
+  scriptLengthDistance,
+  targetSceneCount,
   buildStoryboardMessages,
   cleanScript,
   fitDurations,
@@ -42,6 +47,7 @@ export type StoryboardWorkerResponse =
       script: string;
       scenes: StoryboardScene[];
       adjusted: boolean;
+      source: 'ai' | 'fallback';
       device: Device;
     }
   | { type: 'error'; message: string; script?: string };
@@ -205,6 +211,16 @@ self.addEventListener('message', async (event: MessageEvent<StoryboardWorkerRequ
         await run(gen, buildScriptMessages(request), scriptTokenBudget(request.duration), 'script'),
       );
       if (!script) throw new Error('The model returned an empty script. Try rephrasing your prompt.');
+      // One bounded revision attempt; keep the version closest to the requested length.
+      if (scriptLengthWarning(script, request.duration)) {
+        post({ type: 'status', stage: 'script', device, message: 'Refining narration length (one attempt)…' });
+        try {
+          const revised = cleanScript(await run(gen, buildRevisionMessages(request, script), scriptTokenBudget(request.duration), 'script'));
+          if (revised && scriptLengthDistance(revised, request.duration) < scriptLengthDistance(script, request.duration)) script = revised;
+        } catch {
+          // A usable original draft should not be lost if the optional revision fails.
+        }
+      }
       post({ type: 'script', script });
     }
 
@@ -216,18 +232,19 @@ self.addEventListener('message', async (event: MessageEvent<StoryboardWorkerRequ
       'storyboard',
     );
     const parsed = parseStoryboard(raw);
-    if (!parsed) {
+    if (!parsed || parsed.length !== targetSceneCount(request.duration)) {
       post({
-        type: 'error',
+        type: 'complete',
         script,
-        message:
-          'The model did not return a valid storyboard. Your script was kept — edit it if needed and ' +
-          'click “Regenerate storyboard”.',
+        scenes: buildFallbackStoryboard(script, request),
+        adjusted: true,
+        source: 'fallback',
+        device,
       });
       return;
     }
-    const fitted = fitDurations(parsed, request.duration);
-    post({ type: 'complete', script, scenes: fitted.scenes, adjusted: fitted.adjusted, device });
+    const fitted = fitDurations(parsed.map(scene => ({ ...scene, duration: 0, caption: request.captions ? scene.caption : '' })), request.duration);
+    post({ type: 'complete', script, scenes: fitted.scenes, adjusted: fitted.adjusted, source: 'ai', device });
   } catch (err) {
     post({ type: 'error', message: formatError(err), script: script || undefined });
   }

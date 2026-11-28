@@ -1,4 +1,4 @@
-# AI Video Clipper
+# Clipor AI
 
 A free, open-source, 100% browser-based AI video clipper. Everything runs locally in your browser with zero backend servers, zero paid APIs, and a strict \$0 operating budget.
 
@@ -38,3 +38,7 @@ The Vite configuration supports static deployment to GitHub Pages. When deployin
 ## License
 
 MIT
+
+## Current generator status
+
+Browser-based narration and editable storyboard drafts are available. When AI storyboard output is invalid, a clearly labelled non-AI draft splits narration into timed scenes. Review AI facts and narration length. Voice synthesis, animation rendering and video export are not implemented yet.

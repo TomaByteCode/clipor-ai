@@ -30,68 +30,82 @@ export function targetWordCount(duration: number): number {
   return Math.max(20, Math.round(duration * 2.3));
 }
 
+export function countWords(text: string): number {
+  return text.trim().split(/\s+/).filter(Boolean).length;
+}
+
+export function scriptLengthDistance(text: string, duration: number): number {
+  return Math.abs(countWords(text) - targetWordCount(duration));
+}
+
+export function scriptLengthWarning(text: string, duration: number): string | null {
+  const count = countWords(text);
+  const target = targetWordCount(duration);
+  if (!count) return null;
+  if (count < target * 0.75) return `Narration is short: ${count} words; aim for about ${target}. Edit or regenerate before recording.`;
+  if (count > target * 1.25) return `Narration is long: ${count} words; aim for about ${target}. Edit before recording.`;
+  return null;
+}
+
 /** One scene per ~8 seconds, between 2 and 8 scenes. */
 export function targetSceneCount(duration: number): number {
   return Math.min(8, Math.max(2, Math.round(duration / 8)));
 }
 
 export function scriptTokenBudget(duration: number): number {
-  return Math.round(targetWordCount(duration) * 1.8) + 40;
+  return Math.round(targetWordCount(duration) * 2.5) + 50;
 }
 
 export function storyboardTokenBudget(duration: number): number {
-  return targetSceneCount(duration) * 110 + 60;
+  return targetSceneCount(duration) * 110 + 80;
 }
-
-const STYLE_HINT: Record<VideoStyle, string> = {
-  '2D': 'flat 2D illustration and motion graphics (shapes, icons, characters, text, simple backgrounds)',
-  '3D': '3D rendered scenes (3D models, lighting, depth, camera moves such as orbit, dolly and zoom)',
-};
 
 export function buildScriptMessages(req: StoryboardRequest): ChatMessage[] {
   const words = targetWordCount(req.duration);
   return [
-    {
-      role: 'system',
-      content:
-        'You are a scriptwriter for short explainer videos. Write clear, engaging spoken narration only.',
-    },
-    {
-      role: 'user',
-      content:
-        `Write the narration script for a ${req.duration}-second ${req.style} animated video about:\n` +
-        `"${req.prompt.trim()}"\n\n` +
-        `Rules:\n` +
-        `- About ${words} words in total.\n` +
-        `- Plain spoken sentences only. No titles, no scene numbers, no stage directions, no markdown.`,
-    },
+    { role: 'system', content: 'Write spoken narration only. Use complete sentences. Be factual; do not invent facts.' },
+    { role: 'user', content:
+      `Topic: ${req.prompt.trim()}\nWrite about ${words} words of narration for a ${req.duration}-second video. Include an opening, an explanation or story, and a closing. No headings or markdown.` },
+  ];
+}
+
+export function buildRevisionMessages(req: StoryboardRequest, draft: string): ChatMessage[] {
+  const words = targetWordCount(req.duration);
+  return [
+    { role: 'system', content: 'Rewrite narration in complete spoken sentences. Output only the revised narration. Do not invent facts.' },
+    { role: 'user', content: `Topic: ${req.prompt.trim()}\nDraft: ${draft}\nRewrite to about ${words} words for ${req.duration} seconds. Keep the topic and meaning, explain it clearly, and use no headings.` },
   ];
 }
 
 export function buildStoryboardMessages(req: StoryboardRequest, script: string): ChatMessage[] {
   const scenes = targetSceneCount(req.duration);
-  const perScene = Math.round((req.duration / scenes) * 10) / 10;
-  const captionField = req.captions
-    ? ', "caption": short on-screen caption text (max 8 words)'
-    : '';
   return [
-    {
-      role: 'system',
-      content:
-        'You are a storyboard artist. You answer with valid JSON only, no explanations.',
-    },
-    {
-      role: 'user',
-      content:
-        `Create a storyboard for a ${req.duration}-second video in ${STYLE_HINT[req.style]} style.\n\n` +
-        `Narration script:\n"""\n${script.trim()}\n"""\n\n` +
-        `Return a JSON array with exactly ${scenes} scene objects, in order, covering the whole script. ` +
-        `Each object has: "description": what is shown on screen, "duration": seconds as a number ` +
-        `(about ${perScene}, all scenes summing to ${req.duration}), "objects": array of visual objects, ` +
-        `"animation": how the objects move${captionField}.\n` +
-        `Output only the JSON array.`,
-    },
+    { role: 'system', content: 'Return only a valid JSON array. Use short, concrete visual descriptions.' },
+    { role: 'user', content:
+      `Narration: ${script.trim()}\nMake ${scenes} ${req.style} scenes in narration order. Each scene needs description, objects, animation and caption. Use this exact format: [{"description":"A globe on screen","objects":["globe"],"animation":"slow rotation","caption":"Earth"}]. ` +
+      `Return exactly ${scenes} objects, not this example. ${req.captions ? 'Use a short caption.' : 'Use an empty caption.'} No markdown. No duration field is needed.` },
   ];
+}
+
+/** Honest offline fallback: group the existing narration, without inventing visual or AI content. */
+export function buildFallbackStoryboard(script: string, req: StoryboardRequest): StoryboardScene[] {
+  const words = script.trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const count = Math.min(words.length, targetSceneCount(req.duration));
+  const result: StoryboardScene[] = [];
+  for (let i = 0; i < count; i++) {
+    const start = Math.floor(i * words.length / count);
+    const end = Math.floor((i + 1) * words.length / count);
+    const excerpt = words.slice(start, end).join(' ');
+    result.push({
+      description: `Plan ${req.style} visuals for: ${excerpt}`,
+      duration: 0,
+      objects: [],
+      animation: '',
+      caption: req.captions ? words.slice(start, Math.min(end, start + 8)).join(' ') : '',
+    });
+  }
+  return fitDurations(result, req.duration).scenes;
 }
 
 /** Remove common wrappers (markdown fences, leading labels) around script text. */
