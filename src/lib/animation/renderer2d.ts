@@ -1,11 +1,11 @@
-import { clamp } from '../time';
-import type { Ratio } from '../../types';
+import { clamp } from '../time.ts';
+import type { Ratio } from '../../types.ts';
 import type {
   AnimatedVisual,
   CompiledTimeline,
   RenderScene,
   SceneRenderer,
-} from './types';
+} from './types.ts';
 
 export function animationCanvasSize(ratio: Ratio): { width: number; height: number } {
   if (ratio === '9:16') return { width: 360, height: 640 };
@@ -345,8 +345,10 @@ function drawScene(
     ctx.font = `600 ${fontSize}px system-ui, -apple-system, sans-serif`;
     const shortLabel = visual.label.length > 18 ? `${visual.label.slice(0, 16)}…` : visual.label;
     const tw = ctx.measureText(shortLabel).width;
-    const pillW = tw + 16;
-    const pillH = fontSize + 10;
+    const pillPadX = Math.round(minDim * 0.044);
+    const pillPadY = Math.round(minDim * 0.028);
+    const pillW = tw + pillPadX;
+    const pillH = fontSize + pillPadY;
     const py = cy + r * 1.05;
     ctx.fillStyle = 'rgba(11, 13, 18, 0.72)';
     ctx.beginPath();
@@ -369,16 +371,17 @@ function drawScene(
     const maxW = width * 0.84;
     const lines = wrapLines(ctx, scene.caption, maxW, 3);
     const lineH = fontSize * 1.3;
-    const boxH = lines.length * lineH + 22;
+    const padY = Math.round(minDim * 0.03);
+    const boxH = lines.length * lineH + padY * 2;
     const boxW = width * 0.9;
     const bx = (width - boxW) / 2;
     const by = height * 0.88 - boxH;
 
     ctx.fillStyle = 'rgba(11, 13, 18, 0.82)';
     ctx.strokeStyle = scene.accent;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = Math.max(2, Math.round(minDim * 0.0055));
     ctx.beginPath();
-    ctx.roundRect(bx, by, boxW, boxH, 12);
+    ctx.roundRect(bx, by, boxW, boxH, Math.round(minDim * 0.033));
     ctx.fill();
     ctx.stroke();
 
@@ -386,7 +389,7 @@ function drawScene(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     lines.forEach((line, idx) => {
-      ctx.fillText(line, width / 2, by + 11 + lineH * (idx + 0.5));
+      ctx.fillText(line, width / 2, by + padY + lineH * (idx + 0.5));
     });
     ctx.restore();
   }
@@ -401,6 +404,7 @@ export class Canvas2DRenderer implements SceneRenderer {
     canvas: HTMLCanvasElement,
     timeline: CompiledTimeline,
     time: number,
+    options?: { hideProgressBar?: boolean },
   ): void {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -443,11 +447,13 @@ export class Canvas2DRenderer implements SceneRenderer {
       drawScene(ctx, width, height, current, localTime, timeline.captionsEnabled, 1, 0, 1);
     }
 
-    // Bottom progress bar inside canvas
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
-    ctx.fillRect(0, height - 4, width, 4);
-    ctx.fillStyle = current.accent;
-    ctx.fillRect(0, height - 4, width * (t / timeline.totalDuration), 4);
+    if (!options?.hideProgressBar) {
+      // Bottom progress bar inside interactive preview canvas
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+      ctx.fillRect(0, height - 4, width, 4);
+      ctx.fillStyle = current.accent;
+      ctx.fillRect(0, height - 4, width * (t / timeline.totalDuration), 4);
+    }
   }
 }
 

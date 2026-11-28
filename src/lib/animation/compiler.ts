@@ -1,4 +1,4 @@
-import type { StoryboardScene } from '../storyboard';
+import type { StoryboardScene } from '../storyboard.ts';
 import type {
   AnimatedVisual,
   CompiledTimeline,
@@ -6,7 +6,7 @@ import type {
   RenderScene,
   TransitionKind,
   VisualKind,
-} from './types';
+} from './types.ts';
 
 interface Palette {
   bgTop: string;

@@ -60,6 +60,10 @@ export interface RendererOptions {
   ratio: Ratio;
 }
 
+export interface RenderFrameOptions {
+  hideProgressBar?: boolean;
+}
+
 /**
  * Shared renderer contract so a future 3D (WebGL/WebGPU) renderer can plug in
  * alongside the 2D Canvas renderer using the same CompiledTimeline.
@@ -70,5 +74,6 @@ export interface SceneRenderer {
     canvas: HTMLCanvasElement,
     timeline: CompiledTimeline,
     time: number,
+    options?: RenderFrameOptions,
   ): void;
 }

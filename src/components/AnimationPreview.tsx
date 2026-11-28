@@ -12,6 +12,8 @@ interface AnimationPreviewProps {
   captions: boolean;
   style: VideoStyle;
   audioUrl?: string | null;
+  ratio?: Ratio;
+  onRatioChange?: (ratio: Ratio) => void;
 }
 
 export function AnimationPreview({
@@ -19,10 +21,14 @@ export function AnimationPreview({
   captions,
   style,
   audioUrl = null,
+  ratio: controlledRatio,
+  onRatioChange,
 }: AnimationPreviewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const narrationRef = useRef<HTMLAudioElement>(null);
-  const [ratio, setRatio] = useState<Ratio>('9:16');
+  const [internalRatio, setInternalRatio] = useState<Ratio>('9:16');
+  const ratio = controlledRatio ?? internalRatio;
+  const setRatio = onRatioChange ?? setInternalRatio;
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [syncAudio, setSyncAudio] = useState(true);

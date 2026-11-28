@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimationPreview } from './AnimationPreview';
+import { VideoExportPanel } from './VideoExportPanel';
 import { VoicePanel } from './VoicePanel';
 import type { TtsState } from './VoicePanel';
+import type { Ratio } from '../types';
 import type {
   StoryboardWorkerRequest,
   StoryboardWorkerResponse,
@@ -79,6 +81,7 @@ export function VideoGenerator() {
   const [voice, setVoice] = useState<KokoroVoiceId>(DEFAULT_VOICE_ID);
   const [speed, setSpeed] = useState<number>(1.0);
   const [captions, setCaptions] = useState(true);
+  const [previewRatio, setPreviewRatio] = useState<Ratio>('9:16');
 
   const [gen, setGen] = useState<GenState>(IDLE);
   const [script, setScript] = useState('');
@@ -374,9 +377,9 @@ export function VideoGenerator() {
   return (
     <main className="grid generator-grid" aria-label="AI Video Generator">
       <div className="banner card--wide" role="note">
-        <strong>Script, storyboard, Kokoro-82M voice &amp; 2D animation run locally</strong> in
-        your browser (cached after first download). 3D rendering and video file export are not
-        implemented yet. AI narration can contain errors; review it before publishing.
+        <strong>Script, storyboard, Kokoro-82M voice, 2D animation &amp; WebM video export</strong>{' '}
+        run 100% locally in your browser. 3D scene rendering is not implemented yet. AI narration
+        can contain errors; review it before publishing.
       </div>
 
       <section className="card">
@@ -496,10 +499,12 @@ export function VideoGenerator() {
         <button
           type="button"
           className="btn btn--ghost btn--block gen-video-btn"
-          disabled
-          title="Video rendering is not implemented yet"
+          disabled={scenes.length === 0}
+          onClick={() =>
+            document.getElementById('video-export-panel')?.scrollIntoView({ behavior: 'smooth' })
+          }
         >
-          Generate Video <span className="badge">Not implemented yet</span>
+          Export WebM Video ↓
         </button>
       </section>
 
@@ -727,6 +732,17 @@ export function VideoGenerator() {
         captions={captions}
         style={style}
         audioUrl={tts.audioUrl}
+        ratio={previewRatio}
+        onRatioChange={setPreviewRatio}
+      />
+
+      <VideoExportPanel
+        scenes={scenes}
+        captions={captions}
+        ratio={previewRatio}
+        onRatioChange={setPreviewRatio}
+        audioUrl={tts.audioUrl}
+        audioDuration={tts.duration}
       />
     </main>
   );
