@@ -432,6 +432,38 @@ h2 { margin: 0 0 1rem; font-size: 1.05rem; display: flex; align-items: center; g
 .scene__row { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
 @media (max-width: 600px) { .scene__row { grid-template-columns: 1fr; } }
 
+/* 2D Animation Preview */
+.anim-ratios { display: inline-flex; gap: .35rem; }
+.anim-ratio--on { border-color: var(--accent) !important; background: #211d3a !important; }
+.anim-stage {
+  display: grid;
+  place-items: center;
+  padding: .75rem;
+  margin-top: .5rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: #07090d;
+}
+.anim-canvas {
+  display: block;
+  max-width: 100%;
+  border-radius: 10px;
+  background: #000;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .45);
+}
+.anim-canvas--9-16 { width: auto; height: 420px; aspect-ratio: 9 / 16; }
+.anim-canvas--1-1 { width: 360px; height: 360px; aspect-ratio: 1 / 1; }
+.anim-canvas--16-9 { width: 100%; max-width: 640px; height: auto; aspect-ratio: 16 / 9; }
+.anim-controls {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  flex-wrap: wrap;
+  margin-top: .85rem;
+}
+.anim-scrub { flex: 1; min-width: 140px; accent-color: var(--accent); }
+.anim-clock { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
 /* Clipor AI generator refinements */
 .generator-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .generator-grid .field .ratio { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .25rem .65rem; padding: .8rem; margin-bottom: 0; }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { AnimationPreview } from './AnimationPreview';
 import type {
   StoryboardWorkerRequest,
   StoryboardWorkerResponse,
@@ -174,9 +175,10 @@ export function VideoGenerator() {
   return (
     <main className="grid generator-grid" aria-label="AI Video Generator">
       <div className="banner card--wide" role="note">
-        <strong>Script &amp; storyboard run locally</strong> with Qwen2.5-0.5B-Instruct
-        (~0.5 GB, downloaded once and cached). Voice, animation rendering and video export
-        are not implemented yet. AI narration can contain errors; review it before publishing.
+        <strong>Script, storyboard &amp; 2D animation preview run locally</strong> in your
+        browser (Qwen2.5-0.5B-Instruct + Canvas 2D). 3D rendering, voice synthesis and
+        video export are not implemented yet. AI narration can contain errors; review it
+        before publishing.
       </div>
 
       <section className="card">
@@ -468,6 +470,8 @@ export function VideoGenerator() {
           </ol>
         )}
       </section>
+
+      <AnimationPreview scenes={scenes} captions={captions} style={style} />
     </main>
   );
 }
