@@ -9,9 +9,9 @@ export default defineConfig({
   worker: {
     format: 'es',
   },
-  // Prevent Vite dev pre-bundling from re-optimizing Transformers.js mid-session
+  // Prevent Vite dev pre-bundling from re-optimizing WASM/AI packages mid-session
   // when loaded inside a Web Worker (which aborts the worker module fetch).
   optimizeDeps: {
-    exclude: ['@huggingface/transformers'],
+    exclude: ['@huggingface/transformers', 'phonemizer'],
   },
 });

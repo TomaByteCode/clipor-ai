@@ -1,11 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimationPreview } from './AnimationPreview';
+import { VoicePanel } from './VoicePanel';
+import type { TtsState } from './VoicePanel';
 import type {
   StoryboardWorkerRequest,
   StoryboardWorkerResponse,
 } from '../workers/storyboard.worker';
+import type { TtsWorkerRequest, TtsWorkerResponse } from '../workers/tts.worker';
 import type { StoryboardScene, VideoStyle } from '../lib/storyboard';
-import { buildFallbackStoryboard, scriptLengthWarning, targetWordCount, countWords } from '../lib/storyboard';
+import {
+  buildFallbackStoryboard,
+  countWords,
+  fitDurations,
+  scriptLengthWarning,
+  targetWordCount,
+} from '../lib/storyboard';
+import {
+  DEFAULT_VOICE_ID,
+  KOKORO_VOICES,
+  MAX_TTS_SPEED,
+  MIN_TTS_SPEED,
+  clampSpeed,
+} from '../lib/tts';
+import type { KokoroVoiceId } from '../lib/tts';
+import { encodeWavBlob } from '../lib/wav';
 
 const STYLES: { value: VideoStyle; label: string; hint: string }[] = [
   { value: '2D', label: '2D', hint: 'Flat illustration & motion graphics' },
@@ -13,13 +31,6 @@ const STYLES: { value: VideoStyle; label: string; hint: string }[] = [
 ];
 
 const DURATIONS = [15, 30, 45, 60] as const;
-
-const VOICES = [
-  'Neutral Narrator',
-  'Warm Storyteller',
-  'Upbeat Host',
-  'Calm Documentary',
-] as const;
 
 type Stage = 'idle' | 'loading' | 'script' | 'storyboard' | 'done' | 'error' | 'cancelled';
 
@@ -43,6 +54,20 @@ const IDLE: GenState = {
   error: null,
 };
 
+const INITIAL_TTS: TtsState = {
+  stage: 'idle',
+  message: '',
+  progress: null,
+  file: null,
+  device: null,
+  audioUrl: null,
+  duration: null,
+  sampleRate: null,
+  voiceUsed: null,
+  speedUsed: null,
+  error: null,
+};
+
 function emptyScene(seconds: number): StoryboardScene {
   return { description: '', duration: seconds, objects: [], animation: '', caption: '' };
 }
@@ -51,7 +76,8 @@ export function VideoGenerator() {
   const [prompt, setPrompt] = useState('');
   const [style, setStyle] = useState<VideoStyle>('2D');
   const [duration, setDuration] = useState<number>(15);
-  const [voice, setVoice] = useState<string>(VOICES[0]);
+  const [voice, setVoice] = useState<KokoroVoiceId>(DEFAULT_VOICE_ID);
+  const [speed, setSpeed] = useState<number>(1.0);
   const [captions, setCaptions] = useState(true);
 
   const [gen, setGen] = useState<GenState>(IDLE);
@@ -59,9 +85,15 @@ export function VideoGenerator() {
   const [scenes, setScenes] = useState<StoryboardScene[]>([]);
   const [adjusted, setAdjusted] = useState(false);
   const [storySource, setStorySource] = useState<'ai' | 'fallback' | 'manual' | null>(null);
+  const [tts, setTts] = useState<TtsState>(INITIAL_TTS);
+
   const workerRef = useRef<Worker | null>(null);
+  const ttsWorkerRef = useRef<Worker | null>(null);
+  const ttsJobIdRef = useRef(0);
+  const audioUrlRef = useRef<string | null>(null);
 
   const busy = gen.stage === 'loading' || gen.stage === 'script' || gen.stage === 'storyboard';
+  const ttsBusy = tts.stage === 'loading' || tts.stage === 'synthesizing';
   const lengthWarning = scriptLengthWarning(script, duration);
   const total = scenes.reduce((s, c) => s + (Number.isFinite(c.duration) ? c.duration : 0), 0);
 
@@ -69,8 +101,21 @@ export function VideoGenerator() {
     return () => {
       workerRef.current?.terminate();
       workerRef.current = null;
+      ttsWorkerRef.current?.terminate();
+      ttsWorkerRef.current = null;
+      if (audioUrlRef.current) {
+        URL.revokeObjectURL(audioUrlRef.current);
+        audioUrlRef.current = null;
+      }
     };
   }, []);
+
+  const replaceAudioUrl = (nextUrl: string | null) => {
+    if (audioUrlRef.current && audioUrlRef.current !== nextUrl) {
+      URL.revokeObjectURL(audioUrlRef.current);
+    }
+    audioUrlRef.current = nextUrl;
+  };
 
   const getWorker = (): Worker => {
     if (workerRef.current) return workerRef.current;
@@ -133,6 +178,160 @@ export function VideoGenerator() {
     return w;
   };
 
+  const getTtsWorker = (): Worker => {
+    if (ttsWorkerRef.current) return ttsWorkerRef.current;
+    const w = new Worker(new URL('../workers/tts.worker.ts', import.meta.url), {
+      type: 'module',
+    });
+    w.onmessage = (e: MessageEvent<TtsWorkerResponse>) => {
+      const msg = e.data;
+      if (msg.jobId !== ttsJobIdRef.current) return;
+
+      switch (msg.type) {
+        case 'status':
+          setTts((p) => ({
+            ...p,
+            stage: msg.stage,
+            message: msg.message,
+            device: msg.device ?? p.device,
+            progress: msg.stage === 'synthesizing' ? 0 : p.progress,
+            file: msg.stage === 'synthesizing' ? null : p.file,
+            error: null,
+          }));
+          break;
+        case 'download':
+          setTts((p) => ({
+            ...p,
+            stage: 'loading',
+            message: 'Downloading Kokoro-82M voice model (cached after first download)…',
+            file: msg.file,
+            progress: msg.progress,
+          }));
+          break;
+        case 'progress':
+          setTts((p) => ({
+            ...p,
+            stage: 'synthesizing',
+            progress: msg.progress,
+          }));
+          break;
+        case 'complete': {
+          const wavBlob = encodeWavBlob(msg.samples, msg.sampleRate);
+          const url = URL.createObjectURL(wavBlob);
+          replaceAudioUrl(url);
+          setTts((p) => ({
+            ...p,
+            stage: 'done',
+            message: 'Narration audio ready.',
+            progress: 100,
+            file: null,
+            device: msg.device,
+            audioUrl: url,
+            duration: msg.duration,
+            sampleRate: msg.sampleRate,
+            error: null,
+          }));
+          break;
+        }
+        case 'cancelled':
+          setTts((p) => ({
+            ...p,
+            stage: 'cancelled',
+            message: '',
+            progress: null,
+            file: null,
+            error: null,
+          }));
+          break;
+        case 'error':
+          setTts((p) => ({
+            ...p,
+            stage: 'error',
+            message: '',
+            progress: null,
+            file: null,
+            error: msg.message,
+          }));
+          break;
+      }
+    };
+    w.onerror = (e) => {
+      const detail =
+        e.message ||
+        (e.filename
+          ? `TTS worker error in ${e.filename}:${e.lineno}:${e.colno}`
+          : 'Voice worker failed to load or execute (check browser console for details).');
+      setTts((p) => ({
+        ...p,
+        stage: 'error',
+        message: '',
+        progress: null,
+        file: null,
+        error: detail,
+      }));
+      ttsWorkerRef.current?.terminate();
+      ttsWorkerRef.current = null;
+    };
+    ttsWorkerRef.current = w;
+    return w;
+  };
+
+  const startTts = () => {
+    const trimmed = script.trim();
+    if (!trimmed) return;
+    const jobId = ++ttsJobIdRef.current;
+    const clamped = clampSpeed(speed);
+
+    setTts((prev) => ({
+      ...prev,
+      stage: 'loading',
+      message: 'Starting Kokoro-82M voice engine…',
+      progress: null,
+      file: null,
+      voiceUsed: voice,
+      speedUsed: clamped,
+      error: null,
+    }));
+
+    const req: TtsWorkerRequest = {
+      type: 'synthesize',
+      jobId,
+      text: trimmed,
+      voice,
+      speed: clamped,
+    };
+    getTtsWorker().postMessage(req);
+  };
+
+  const cancelTts = () => {
+    const activeJob = ttsJobIdRef.current;
+    ttsJobIdRef.current++;
+    if (tts.stage === 'loading') {
+      // Terminate worker to abort in-flight model downloads immediately.
+      ttsWorkerRef.current?.terminate();
+      ttsWorkerRef.current = null;
+    } else if (ttsWorkerRef.current) {
+      const cancelMsg: TtsWorkerRequest = { type: 'cancel', jobId: activeJob };
+      ttsWorkerRef.current.postMessage(cancelMsg);
+    }
+    setTts((prev) => ({
+      ...prev,
+      stage: 'cancelled',
+      message: '',
+      progress: null,
+      file: null,
+      error: null,
+    }));
+  };
+
+  const fitStoryboardToAudio = () => {
+    if (tts.duration === null || scenes.length === 0) return;
+    const target = Math.max(1, Math.round(tts.duration * 2) / 2);
+    const fitted = fitDurations(scenes, target);
+    setScenes(fitted.scenes);
+    setAdjusted(true);
+  };
+
   const start = (fromScript: boolean) => {
     if (!prompt.trim() && !fromScript) return;
     if (fromScript && !script.trim()) return;
@@ -175,10 +374,9 @@ export function VideoGenerator() {
   return (
     <main className="grid generator-grid" aria-label="AI Video Generator">
       <div className="banner card--wide" role="note">
-        <strong>Script, storyboard &amp; 2D animation preview run locally</strong> in your
-        browser (Qwen2.5-0.5B-Instruct + Canvas 2D). 3D rendering, voice synthesis and
-        video export are not implemented yet. AI narration can contain errors; review it
-        before publishing.
+        <strong>Script, storyboard, Kokoro-82M voice &amp; 2D animation run locally</strong> in
+        your browser (cached after first download). 3D rendering and video file export are not
+        implemented yet. AI narration can contain errors; review it before publishing.
       </div>
 
       <section className="card">
@@ -234,21 +432,36 @@ export function VideoGenerator() {
         </fieldset>
 
         <div className="field">
-          <label htmlFor="gen-voice">
-            Voice <span className="badge">Not implemented yet</span>
-          </label>
+          <label htmlFor="gen-voice">Voice (Kokoro-82M)</label>
           <select
             id="gen-voice"
             className="select"
             value={voice}
-            onChange={(e) => setVoice(e.target.value)}
+            disabled={ttsBusy}
+            onChange={(e) => setVoice(e.target.value as KokoroVoiceId)}
           >
-            {VOICES.map((v) => (
-              <option key={v} value={v}>
-                {v}
+            {KOKORO_VOICES.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.name} ({v.accent} {v.gender} · {v.style})
               </option>
             ))}
           </select>
+        </div>
+
+        <div className="field">
+          <label htmlFor="gen-speed">
+            Speaking speed <b>{speed.toFixed(1)}×</b>
+          </label>
+          <input
+            id="gen-speed"
+            type="range"
+            min={MIN_TTS_SPEED}
+            max={MAX_TTS_SPEED}
+            step={0.1}
+            value={speed}
+            disabled={ttsBusy}
+            onChange={(e) => setSpeed(Number(e.target.value))}
+          />
         </div>
 
         <div className="field">
@@ -341,7 +554,7 @@ export function VideoGenerator() {
             id="gen-script"
             className="textarea"
             rows={8}
-            placeholder="The generated narration appears here. You can edit it."
+            placeholder="The generated narration appears here. You can edit it or write your own."
             value={script}
             disabled={busy}
             onChange={(e) => setScript(e.target.value)}
@@ -349,19 +562,54 @@ export function VideoGenerator() {
         </div>
         {lengthWarning && <p className="warn small" role="status">{lengthWarning}</p>}
         <div className="generator-actions">
-          <button type="button" className="btn btn--small" disabled={busy || !script.trim()} onClick={() => start(true)}>
+          <button
+            type="button"
+            className="btn btn--small"
+            disabled={busy || !script.trim()}
+            onClick={() => start(true)}
+          >
             Regenerate AI storyboard
           </button>
-          <button type="button" className="btn btn--small" disabled={busy || !script.trim()} onClick={makeFallback}>
+          <button
+            type="button"
+            className="btn btn--small"
+            disabled={busy || !script.trim()}
+            onClick={makeFallback}
+          >
             Create basic storyboard (no AI)
+          </button>
+          <button
+            type="button"
+            className="btn btn--small btn--accent"
+            disabled={ttsBusy || !script.trim()}
+            onClick={startTts}
+          >
+            Generate voice audio
           </button>
         </div>
       </aside>
 
+      <VoicePanel
+        script={script}
+        voice={voice}
+        speed={speed}
+        targetDuration={duration}
+        hasScenes={scenes.length > 0}
+        state={tts}
+        onVoiceChange={setVoice}
+        onSpeedChange={setSpeed}
+        onGenerate={startTts}
+        onCancel={cancelTts}
+        onMeasuredDuration={(measured) =>
+          setTts((p) => (p.duration === null ? { ...p, duration: measured } : p))
+        }
+        onFitStoryboardToAudio={fitStoryboardToAudio}
+      />
+
       <section className="card card--wide">
         <div className="transcript__head">
           <h2>
-            3. Storyboard
+            4. Storyboard
             {scenes.length > 0 && (
               <span className="muted" data-testid="sb-total">
                 {scenes.length} scenes · {Math.round(total * 10) / 10}s / {duration}s
@@ -374,13 +622,16 @@ export function VideoGenerator() {
         </div>
         {storySource === 'fallback' && scenes.length > 0 && (
           <p className="warn small" role="status" data-testid="sb-fallback">
-            Basic storyboard (no AI): narration split into editable timed scenes. Add visual objects and animation yourself. This is not a generated video.
+            Basic storyboard (no AI): narration split into editable timed scenes. Add visual
+            objects and animation yourself. This is not a generated video.
           </p>
         )}
-        {storySource === 'ai' && scenes.length > 0 && <p className="muted small">AI storyboard draft — review and edit before rendering.</p>}
-        {adjusted && storySource === 'ai' && (
+        {storySource === 'ai' && scenes.length > 0 && (
+          <p className="muted small">AI storyboard draft — review and edit before rendering.</p>
+        )}
+        {adjusted && (
           <p className="muted small" data-testid="sb-adjusted">
-            Scene durations were allocated to fit {duration}s.
+            Scene durations were scaled to fit {Math.round(total * 10) / 10}s.
           </p>
         )}
 
@@ -471,7 +722,12 @@ export function VideoGenerator() {
         )}
       </section>
 
-      <AnimationPreview scenes={scenes} captions={captions} style={style} />
+      <AnimationPreview
+        scenes={scenes}
+        captions={captions}
+        style={style}
+        audioUrl={tts.audioUrl}
+      />
     </main>
   );
 }

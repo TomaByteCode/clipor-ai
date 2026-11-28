@@ -11,13 +11,21 @@ interface AnimationPreviewProps {
   scenes: StoryboardScene[];
   captions: boolean;
   style: VideoStyle;
+  audioUrl?: string | null;
 }
 
-export function AnimationPreview({ scenes, captions, style }: AnimationPreviewProps) {
+export function AnimationPreview({
+  scenes,
+  captions,
+  style,
+  audioUrl = null,
+}: AnimationPreviewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const narrationRef = useRef<HTMLAudioElement>(null);
   const [ratio, setRatio] = useState<Ratio>('9:16');
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
+  const [syncAudio, setSyncAudio] = useState(true);
   const timeRef = useRef(0);
 
   const timeline = useMemo(
@@ -31,6 +39,7 @@ export function AnimationPreview({ scenes, captions, style }: AnimationPreviewPr
   useEffect(() => {
     if (!hasScenes) {
       setPlaying(false);
+      narrationRef.current?.pause();
       timeRef.current = 0;
       setCurrentTime(0);
       return;
@@ -39,6 +48,7 @@ export function AnimationPreview({ scenes, captions, style }: AnimationPreviewPr
       timeRef.current = 0;
       setCurrentTime(0);
       setPlaying(false);
+      narrationRef.current?.pause();
     }
   }, [hasScenes, timeline.totalDuration]);
 
@@ -48,6 +58,23 @@ export function AnimationPreview({ scenes, captions, style }: AnimationPreviewPr
     if (!canvas) return;
     canvas2DRenderer.renderFrame(canvas, timeline, timeRef.current);
   }, [timeline, width, height, currentTime]);
+
+  // Sync optional narration audio element with animation playback state.
+  useEffect(() => {
+    const audio = narrationRef.current;
+    if (!audio) return;
+    if (playing && hasScenes && audioUrl && syncAudio) {
+      const maxT = Number.isFinite(audio.duration) ? audio.duration : timeRef.current;
+      if (timeRef.current < maxT) {
+        audio.currentTime = timeRef.current;
+        void audio.play().catch(() => undefined);
+      } else {
+        audio.pause();
+      }
+    } else {
+      audio.pause();
+    }
+  }, [playing, hasScenes, audioUrl, syncAudio]);
 
   // Playback loop using requestAnimationFrame.
   useEffect(() => {
@@ -64,6 +91,7 @@ export function AnimationPreview({ scenes, captions, style }: AnimationPreviewPr
         timeRef.current = timeline.totalDuration;
         setCurrentTime(timeline.totalDuration);
         setPlaying(false);
+        narrationRef.current?.pause();
         const canvas = canvasRef.current;
         if (canvas) canvas2DRenderer.renderFrame(canvas, timeline, timeline.totalDuration);
         return;
@@ -97,6 +125,9 @@ export function AnimationPreview({ scenes, captions, style }: AnimationPreviewPr
     if (!hasScenes) return;
     timeRef.current = 0;
     setCurrentTime(0);
+    if (narrationRef.current) {
+      narrationRef.current.currentTime = 0;
+    }
     setPlaying(true);
   };
 
@@ -104,6 +135,10 @@ export function AnimationPreview({ scenes, captions, style }: AnimationPreviewPr
     const clamped = clamp(t, 0, timeline.totalDuration);
     timeRef.current = clamped;
     setCurrentTime(clamped);
+    const audio = narrationRef.current;
+    if (audio && Number.isFinite(audio.duration)) {
+      audio.currentTime = Math.min(clamped, audio.duration);
+    }
   };
 
   const activeSceneIdx = useMemo(() => {
@@ -116,7 +151,7 @@ export function AnimationPreview({ scenes, captions, style }: AnimationPreviewPr
     <section className="card card--wide">
       <div className="transcript__head">
         <h2>
-          4. Animation Preview
+          5. Animation Preview
           <span className="pill" data-testid="anim-engine">2D Canvas</span>
           {hasScenes && activeSceneIdx >= 0 && (
             <span className="muted" data-testid="anim-scene-label">
@@ -144,6 +179,8 @@ export function AnimationPreview({ scenes, captions, style }: AnimationPreviewPr
           3D rendering is not implemented yet — previewing with the modular 2D Canvas engine.
         </p>
       )}
+
+      {audioUrl && <audio ref={narrationRef} src={audioUrl} preload="auto" hidden />}
 
       <div className="anim-stage">
         <canvas
@@ -190,6 +227,17 @@ export function AnimationPreview({ scenes, captions, style }: AnimationPreviewPr
         <span className="muted anim-clock" data-testid="anim-clock">
           {formatTime(currentTime)} / {formatTime(timeline.totalDuration)}
         </span>
+        {audioUrl && (
+          <label className="toggle small">
+            <input
+              type="checkbox"
+              checked={syncAudio}
+              onChange={(e) => setSyncAudio(e.target.checked)}
+              data-testid="anim-sync-audio"
+            />
+            <span>Play narration</span>
+          </label>
+        )}
       </div>
 
       {!hasScenes && (

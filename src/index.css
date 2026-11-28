@@ -473,3 +473,39 @@ h2 { margin: 0 0 1rem; font-size: 1.05rem; display: flex; align-items: center; g
 .generator-grid .warn { line-height: 1.5; margin: .5rem 0 .75rem; }
 .generator-grid .seg__btn { min-width: 0; }
 @media (max-width: 900px) { .generator-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Voice Narration (Kokoro TTS) */
+.btn--accent {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  border-color: transparent;
+  color: #fff;
+}
+.btn--accent:disabled { opacity: .45; cursor: not-allowed; }
+.tts-download { text-decoration: none; display: inline-flex; align-items: center; }
+.tts-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+  margin-bottom: .85rem;
+}
+.tts-controls__field { margin-bottom: 0; }
+.tts-speed-presets { display: flex; gap: .35rem; flex-wrap: wrap; margin-top: .45rem; }
+.tts-player {
+  display: grid;
+  gap: .55rem;
+  padding: .85rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+}
+.tts-audio { width: 100%; height: 40px; }
+.tts-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .75rem;
+  flex-wrap: wrap;
+}
+@media (max-width: 700px) {
+  .tts-controls { grid-template-columns: 1fr; }
+}
