@@ -6,6 +6,7 @@ import { CropPreview } from './components/CropPreview';
 import { TranscriptPanel } from './components/TranscriptPanel';
 import type { TranscribeState } from './components/TranscriptPanel';
 import { VideoGenerator } from './components/VideoGenerator';
+import { findHighlights } from './lib/highlights';
 import { formatTime } from './lib/time';
 import { DEFAULT_CROP } from './lib/crop';
 import { extractAudio16kMono } from './lib/audio';
@@ -36,10 +37,6 @@ function formatSize(bytes: number): string {
     : `${(bytes / 1e6).toFixed(1)} MB`;
 }
 
-function NotImplemented({ children }: { children?: string }) {
-  return <span className="badge">{children ?? 'Not implemented yet'}</span>;
-}
-
 export function App() {
   const [mode, setMode] = useState<AppMode>('clipper');
   const [file, setFile] = useState<File | null>(null);
@@ -47,7 +44,7 @@ export function App() {
   const [defaultCrop, setDefaultCrop] = useState<CropSettings>(DEFAULT_CROP);
   const [minDur, setMinDur] = useState(15);
   const [maxDur, setMaxDur] = useState(60);
-  const [notice, setNotice] = useState(false);
+  const [notice, setNotice] = useState('');
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const resolvingDurationRef = useRef(false);
@@ -114,14 +111,14 @@ export function App() {
     resetTrim();
     setFile(f);
     setUrl(URL.createObjectURL(f));
-    setNotice(false);
+    setNotice('');
   };
 
   const clear = () => {
     resetTrim();
     setFile(null);
     setUrl(null);
-    setNotice(false);
+    setNotice('');
   };
 
   const startTranscription = async () => {
@@ -265,6 +262,23 @@ export function App() {
     setSelectedId(clip.id);
   };
 
+  const generateClips = () => {
+    if (!transcript.result) {
+      setNotice('Transcribe audio first, then generate suggested clips.');
+      return;
+    }
+    const suggestions = findHighlights(transcript.result.chunks, duration, minDur, maxDur);
+    if (!suggestions.length) {
+      setNotice('No timestamped speech found. Try another video or add a clip manually.');
+      return;
+    }
+    const generated = suggestions.map(range => ({ ...range, id: nextId.current++, crop: { ...defaultCrop } }));
+    stopPreview();
+    setClips(previous => [...previous, ...generated]);
+    setSelectedId(generated[0].id);
+    setNotice(`${generated.length} speech-based suggestions added. Review them before export.`);
+  };
+
   const updateClip = (id: number, start: number, end: number) => {
     setClips((prev) => prev.map((c) => (c.id === id ? { ...c, start, end } : c)));
   };
@@ -358,8 +372,7 @@ export function App() {
 
       <div hidden={mode !== 'clipper'}>
         <div className="banner" role="note">
-          <strong>Early preview — UI only.</strong> Clip generation and AI analysis
-          are not implemented yet. Nothing is uploaded or processed.
+          <strong>Early preview.</strong> Generate speech-based clip suggestions after local transcription. Video files stay in your browser. Clip export is not yet available.
         </div>
 
         <main className="grid">
@@ -372,6 +385,7 @@ export function App() {
                 className="preview"
                 src={url}
                 controls
+                playsInline
                 onLoadedMetadata={(e) => {
                   const v = e.currentTarget;
                   if (Number.isFinite(v.duration)) {
@@ -525,29 +539,25 @@ export function App() {
 
           <button
             className="btn btn--primary"
-            disabled={!file}
-            onClick={() => setNotice(true)}
+            disabled={!file || duration <= 0}
+            onClick={generateClips}
           >
             Generate Clips
           </button>
           {!file && <p className="muted small">Add a video to enable.</p>}
           {notice && (
             <p className="notice" role="status">
-              Clip generation isn’t implemented yet, so no clips were created.
+              {notice}
             </p>
           )}
         </aside>
 
         <section className="card card--wide">
           <h2>
-            3. Generated clips <NotImplemented />
+            3. Clip suggestions
           </h2>
-          <div className="empty">
-            <p>No clips yet.</p>
-            <p className="muted">
-              Generated clips will be listed here once processing is built.
-            </p>
-          </div>
+          <p className="muted">Speech-based suggestions appear in the timeline above. Preview and adjust their boundaries there. Export is not yet available.</p>
+          <p>{clips.length} clip selection(s)</p>
         </section>
 
         <TranscriptPanel
